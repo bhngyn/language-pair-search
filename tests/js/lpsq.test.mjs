@@ -57,12 +57,20 @@ test("normalize", () => {
   check("normalize", golden.normalize, ([t]) => show(t), ([t]) => lpsq.normalize(t), ([, o]) => o);
 });
 
+test("normalize (documents profile + validation)", () => {
+  check("normalize_documents", golden.normalize_documents, ([t, p]) => show([t, p]), ([t, p]) => lpsq.normalize(t, p), ([, , o]) => o);
+});
+
 test("matchKey", () => {
   check("match_key", golden.match_key, ([t]) => show(t), ([t]) => lpsq.matchKey(t), ([, o]) => o);
 });
 
 test("ftsQuery", () => {
   check("fts_query", golden.fts_query, ([q]) => show(q), ([q]) => lpsq.ftsQuery(q), ([, o]) => o);
+});
+
+test("ftsQuery (documents profile)", () => {
+  check("fts_query_documents", golden.fts_query_documents, ([q]) => show(q), ([q]) => lpsq.ftsQuery(q, "documents"), ([, o]) => o);
 });
 
 test("ftsScoped", () => {
@@ -72,6 +80,8 @@ test("ftsScoped", () => {
 
 test("expand (no dictionary)", () => {
   check("expand", golden.expand, ([q, o]) => show(q) + (Object.keys(o).length ? " " + show(o) : ""),
+    ([q, o]) => lpsq.expand(q, o), ([, , out]) => out);
+  check("expand_documents", golden.expand_documents, ([q, o]) => show(q) + " " + show(o),
     ([q, o]) => lpsq.expand(q, o), ([, , out]) => out);
 });
 

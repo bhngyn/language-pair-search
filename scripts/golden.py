@@ -132,7 +132,12 @@ AR_TASHKEEL = ["مُحَمَّد", "الْخَرْطُوم", "كِتَابٌ", "
                "مــدرسة", "قصـــف", "غزةّ", "سُودَانِيّ"]
 
 FA = """تهران ایران کرمان یزد شیراز اصفهان مشهد کابل هرات قندهار فارسی زندگی کتاب یک دو سه چهار پنج گفتگو
-آزادی زن زندگی خانه\u200cها می\u200cخواهم نمی\u200cدانم پیش ژاله گچ پول چای کودک دیگر""".split()
+آزادی زن زندگی خانه\u200cها می\u200cخواهم نمی\u200cدانم می\u200cنمایند می\u0650\u200cنمایند \u200cنمایند پیش ژاله گچ پول چای کودک دیگر""".split()
+
+DOC_INPUTS = [
+    "", "Article III", "Section VIII", "Part XII", "2020a", "C01", "b0mb", "w@gner", "ca$h",
+    "a. b. c. d.", "a b c d", "W-A-G-N-E-R", "Вaгнер", "वाгнер", "می\u200cنمایند", "خانه‌ها", "f\u200ci",
+]
 
 DIGITS = ["٠١٢٣٤٥٦٧٨٩", "۰۱۲۳۴۵۶۷۸۹", "١٩٤٨", "۱۴۰۳", "2024", "١٢٣abc", "abc۴۵۶", "٣٠ قتيلا", "۲۰ کشته", "𝟏𝟐𝟑",
           "१२३", "১২৩", "١٢٫٥", "٪٥٠"]
@@ -385,6 +390,7 @@ def constants():
     """lps tables the JS port retypes by hand: compared one-to-one by the test, so a mistyped entry fails."""
     bmp = lambda rx: [c for c in range(0x10000) if not 0xD800 <= c <= 0xDFFF and rx.search(chr(c))]
     return {
+        "PROFILES": list(textnorm.PROFILES),
         "AR_PREFIXES": list(textnorm._AR_PREFIXES), "AR_SUFFIXES": list(translit._AR_SUFFIXES),
         "AR_ARTICLE": list(translit._AR_ARTICLE),
         "RU_VOW": translit._RU_VOW, "RU_PERF1": list(translit._RU_PERF1), "RU_PERF2": list(translit._RU_PERF2),
@@ -443,6 +449,9 @@ def main():
                 sc_v.append([e, tx, nm, textnorm.fts_scoped(e, tx, nm)])
     ex_v = [[q, o, safe(lexicon.expand, q, None, None, *([o.get("enabled", True), o.get("drop", ()), o.get("skip", ())]))]
             for q, o in list(zip(queries, exp_opts)) + extra]
+    nd_v = [[t, p, safe(textnorm.normalize, t, p)] for t in DOC_INPUTS for p in ("documents",)] + [["x", "bogus", safe(textnorm.normalize, "x", "bogus")]]
+    fqd_v = [[q, safe(textnorm.fts_query, q, "documents")] for q in DOC_INPUTS if q]
+    exd_v = [[q, {"profile": "documents"}, safe(lexicon.expand, q, None, None, True, (), (), "documents")] for q in ("Article III", "2020a C01", "می\u200cنمایند", "Wagner")]
     cp_v = []
     for c in codepoints():
         ch = chr(c)
@@ -453,14 +462,14 @@ def main():
                  "ROMAN_PREFIX": translit.ROMAN_PREFIX, "unidata_version": unicodedata.unidata_version,
                  "python": sys.version.split()[0]},
         "tables": unicode_tables(), "constants": constants(),
-        "normalize": norm_v, "match_key": mk_v, "fts_query": fq_v, "fts_scoped": sc_v, "expand": ex_v,
-        "codepoints": cp_v,
+        "normalize": norm_v, "normalize_documents": nd_v, "match_key": mk_v, "fts_query": fq_v, "fts_query_documents": fqd_v,
+        "fts_scoped": sc_v, "expand": ex_v, "expand_documents": exd_v, "codepoints": cp_v,
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(golden, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")
-    n = sum(len(golden[k]) for k in ("normalize", "match_key", "fts_query", "fts_scoped", "expand", "codepoints"))
+    n = sum(len(golden[k]) for k in ("normalize", "normalize_documents", "match_key", "fts_query", "fts_query_documents", "fts_scoped", "expand", "expand_documents", "codepoints"))
     print(f"wrote {OUT.relative_to(ROOT)}: {n} vectors "
-          + ", ".join(f"{k}={len(golden[k])}" for k in ("normalize", "match_key", "fts_query", "fts_scoped", "expand", "codepoints")))
+          + ", ".join(f"{k}={len(golden[k])}" for k in ("normalize", "normalize_documents", "match_key", "fts_query", "fts_query_documents", "fts_scoped", "expand", "expand_documents", "codepoints")))
 
 
 if __name__ == "__main__":

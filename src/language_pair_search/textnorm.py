@@ -12,6 +12,8 @@ from . import translit
 
 _AR_MARKS = re.compile("[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]")
 _INVISIBLE = "\u200b\u200c\u200d\u200e\u200f\u2060\u00ad\ufeff"     # zero-width, direction marks, soft hyphen
+_ZWNJ_AR = re.compile(r"(?<=[\u0600-\u06ff])\u200c(?=[\u0600-\u06ff])")  # split Persian/Arabic compound words
+PROFILES = ("default", "documents")
 _TRANS = str.maketrans({
     "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا",
     "ى": "ي", "ئ": "ي", "ؤ": "و", "ة": "ه",
@@ -59,12 +61,23 @@ def _deobfuscate(t):
     return _REPEAT.sub(r"\1", t)
 
 
-def normalize(text):
+def normalize(text, profile="default"):
+    """Normalise text for FTS5 indexing and search.
+
+    profile="default" applies NFKC, Arabic/Persian marks & letter folding, intra-word ZWNJ splitting,
+    lowercasing, and social-media deobfuscation (leet, spaced letters, mixed-script homoglyphs, repeats).
+    profile="documents" leaves out deobfuscation so Roman numerals (III/VIII), OCR zeros (2020a/C01)
+    and spaced initials (a. b. c. d.) are preserved intact."""
+    if profile not in PROFILES:
+        raise ValueError(f"unknown normalize profile: {profile!r}")
     if not text:
         return ""
     t = unicodedata.normalize("NFKC", text)
     t = _AR_MARKS.sub("", t)
+    t = _ZWNJ_AR.sub(" ", t)
     t = t.translate(_TRANS).lower()
+    if profile == "documents":
+        return t
     if not ("@" in t or "://" in t or "www." in t or "t.me/" in t) or not _PROTECT.search(t):
         return _deobfuscate(t)
     out, pos = [], 0                                     # urls, @usernames and e-mails stay as written
@@ -214,7 +227,7 @@ def near_expr(exprs, n):
     return f"NEAR({' '.join(exprs)}, {n})"
 
 
-def fts_parts(q):
+def fts_parts(q, profile="default"):
     """Split a user query into parts: {"op": "OR"} or {"kind": "word"|"phrase", "neg": bool,
     "words": [tokens], "expr": the part's own FTS expression}, or (for `a NEAR/n b`)
     {"kind": "near", "neg": False, "operands": [{"kind", "words", "prefix"?}], "n": int, "words": [...],
@@ -222,7 +235,7 @@ def fts_parts(q):
     # NEAR is only a keyword outside "quotes": mark it before normalising (which lower-cases it)
     q = normalize(" ".join(
         f"\ue000{m.group(1) or DEFAULT_NEAR}\ue001" if not p.startswith('"') and (m := _NEAR_RE.fullmatch(p)) else p
-        for p in re.findall(r'"[^"]*"\*?|\S+', q or ""))).strip()
+        for p in re.findall(r'"[^"]*"\*?|\S+', q or "")), profile=profile).strip()
     out = []
     for p in re.findall(r'"[^"]*"\*?|\S+', q):
         if p.upper() == "OR":
@@ -298,7 +311,7 @@ def fts_assemble(items):
     return " ".join(_and_join(out)) or None
 
 
-def fts_query(q):
+def fts_query(q, profile="default"):
     """User query -> safe FTS5 expression (literal: no dictionary expansion, see lexicon.expand).
 
     - words are ANDed; each is prefix-matched against text and stems (plus its Arabic/Russian/Ukrainian stem)
@@ -306,7 +319,7 @@ def fts_query(q):
     - OR between terms, and -word to exclude
     - a NEAR/10 b: both within 10 tokens (NEAR alone = 10); operands are words or "phrases"
     """
-    return fts_assemble("OR" if "op" in p else (p["expr"], p["neg"]) for p in fts_parts(q))
+    return fts_assemble("OR" if "op" in p else (p["expr"], p["neg"]) for p in fts_parts(q, profile=profile))
 
 
 def fts_text(expr):

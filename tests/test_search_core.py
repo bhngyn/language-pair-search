@@ -172,7 +172,7 @@ con.execute(index.fts_ddl("plain_fts"))
 index.index_text(con, "plain_fts", 1, "قصفت الطائرات")
 check("index_text without meta", hits(textnorm.fts_query("قصف"), "plain_fts") == {1})
 check("index_row shape", index.index_row("в а г н е р", ["Chan"])[0] == "вагнер" and index.index_row("x")[2] == "")
-check("KEY_VERSION", translit.KEY_VERSION == 3 and index.FTS_VERSION == "3")
+check("KEY_VERSION", translit.KEY_VERSION == 4 and index.FTS_VERSION == "4")
 # U5 (KEY_VERSION 3): Arabic/Persian personal-name variants share a match key; the index alphabet does not move
 MK = translit.match_key
 same = lambda *ns: len({MK(n) for n in ns}) == 1
@@ -294,4 +294,29 @@ check("lat_stem: non-Latin untouched", textnorm.lat_stem("арестов") == "�
 check("fts_word adds the Latin stem", textnorm.fts_word("arrests") == '("arrests"* OR "arrest"*)')
 check("fts_word stem=False (exclusion) keeps the typed word only", textnorm.fts_word("arrests", stem=False) == '"arrests"*')
 check("phrase is not stemmed", "arrest\"*" not in textnorm.fts_query('"mass arrests"'))
+# Persian/Arabic intra-word ZWNJ splitting & profile="documents" (KEY_VERSION 4)
+check("zwnj: splits Persian intra-word ZWNJ", N("می‌نمایند") == "مي نمايند" and N("خانه‌ها") == "خانه ها")
+check("zwnj: diacritic before ZWNJ still splits", N("میِ‌نمایند") == "مي نمايند")
+check("zwnj: leading/trailing dropped, Latin stripped", N("\u200cنمایند\u200c") == "نمايند" and N("f\u200ci") == "fi")
+pz = post("ایشان اظهار می‌نمایند که")
+check("zwnj: FTS stem search finds ZWNJ-split word", pz in hits(textnorm.fts_query("نمایند")))
+check("doc profile keeps Roman numerals, OCR zeros, spaced initials, leet",
+      N("Article III", profile="documents") == "article iii"
+      and N("Section VIII", profile="documents") == "section viii"
+      and N("2020a C01 b0mb", profile="documents") == "2020a c01 b0mb"
+      and N("a. b. c. d.", profile="documents") == "a. b. c. d."
+      and N("a b c d", profile="documents") == "a b c d"
+      and N("w@gner Bагнер می‌نمایند", profile="documents") == "w@gner bагнер مي نمايند")
+try:
+    N("x", profile="bogus")
+    bad_prof = False
+except ValueError:
+    bad_prof = True
+check("doc profile validates profile name", bad_prof)
+con.execute(index.fts_ddl("doc_fts", meta=True))
+index.index_text(con, "doc_fts", 1, "Article III and C01 and می‌نمایند", ["Ref III"], profile="documents")
+check("doc profile FTS5 round-trip",
+      hits(textnorm.fts_scoped(textnorm.fts_query("III", profile="documents")), "doc_fts") == {1}
+      and hits(textnorm.fts_scoped(textnorm.fts_query("C01", profile="documents")), "doc_fts") == {1}
+      and hits(textnorm.fts_scoped(lexicon.expand("نمایند", profile="documents")["fts"]), "doc_fts") == {1})
 print("PASS", sum(ok for _, ok in results), "/", len(results))
