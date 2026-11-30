@@ -10,7 +10,8 @@ Python's sqlite3 must be built with FTS5.
 
 from . import textnorm, translit
 
-FTS_VERSION = "3"     # bump (with translit.KEY_VERSION) when the norm/stems format changes: reindex stored text
+FTS_VERSION = "4"     # bump (with translit.KEY_VERSION) when the norm/stems format changes:
+                      # 4: intra-word Persian/Arabic ZWNJ split + normalize(profile="documents")
 
 
 CONTENTLESS_MIN_SQLITE = (3, 43, 0)      # contentless_delete=1 (needed to replace rows) arrived in SQLite 3.43
@@ -34,17 +35,17 @@ def fts_ddl(table, meta=False, contentless=False):
     return f"CREATE VIRTUAL TABLE IF NOT EXISTS {table} USING fts5({cols}, {opts})"
 
 
-def index_row(text, meta_parts=()):
+def index_row(text, meta_parts=(), profile="default"):
     """(norm, stems, meta) for one document. meta is the normalised join of meta_parts ("" when none)."""
-    norm = textnorm.normalize(text)
-    meta = textnorm.normalize(" ".join(str(m) for m in meta_parts if m))
+    norm = textnorm.normalize(text, profile=profile)
+    meta = textnorm.normalize(" ".join(str(m) for m in meta_parts if m), profile=profile)
     return norm, textnorm.index_stems(norm), meta
 
 
-def index_text(con, table, rowid, text, meta_parts=None):
+def index_text(con, table, rowid, text, meta_parts=None, profile="default"):
     """(Re)index one document: replaces the row `rowid` of an FTS table made with fts_ddl(). The caller commits.
     Pass meta_parts (even an empty list) only for a table created with meta=True."""
-    norm, stems, meta = index_row(text, meta_parts or ())
+    norm, stems, meta = index_row(text, meta_parts or (), profile=profile)
     con.execute(f"DELETE FROM {table} WHERE rowid = ?", (rowid,))
     if meta_parts is None:
         con.execute(f"INSERT INTO {table}(rowid, norm, stems) VALUES (?,?,?)", (rowid, norm, stems))

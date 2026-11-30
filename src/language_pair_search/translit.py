@@ -23,8 +23,9 @@ import unicodedata
 ROMAN_PREFIX = "zz"            # marks romanised tokens in the FTS `stems` column
 # Bump whenever match_key output can change (here or in textnorm.normalize): dictionary.db records the
 # version it was built with, and a mismatch means its names.key values are stale -> rebuild.
-KEY_VERSION = 3      # 2: textnorm.normalize gained obfuscation folding (leet, homoglyphs, Persian letters, repeats)
+KEY_VERSION = 4      # 2: textnorm.normalize gained obfuscation folding (leet, homoglyphs, Persian letters, repeats)
                      # 3: match_key folds Arabic/Persian personal-name variants (_name_fold, join_keys)
+                     # 4: intra-word Persian/Arabic ZWNJ split into separate words + normalize(profile="documents")
 
 _CY = {
     "а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "е": "e", "ё": "e", "є": "ie",

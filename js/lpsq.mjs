@@ -22,9 +22,10 @@
  * Pure ES module, no dependencies; works in browsers and Node.
  */
 
-export const KEY_VERSION = 3;       // translit.KEY_VERSION
-export const FTS_VERSION = "3";     // index.FTS_VERSION
+export const KEY_VERSION = 4;       // translit.KEY_VERSION
+export const FTS_VERSION = "4";     // index.FTS_VERSION
 export const ROMAN_PREFIX = "zz";
+export const PROFILES = ["default", "documents"];
 
 // --------------------------------------------------------------------------- //
 // Python Unicode classes (generated: `python scripts/golden.py --tables`)
@@ -97,6 +98,7 @@ function translate(s, map) {
 
 const AR_MARKS = /[ؐ-ًؚ-ٰٟۖ-ۭـ]/gu;
 const INVISIBLE = "\u200b\u200c\u200d\u200e\u200f\u2060\u00ad\ufeff";
+const ZWNJ_AR = /(?<=[\u0600-\u06ff])\u200c(?=[\u0600-\u06ff])/gu;
 const TRANS = new Map([
   ["أ", "ا"], ["إ", "ا"], ["آ", "ا"], ["ٱ", "ا"],
   ["ى", "ي"], ["ئ", "ي"], ["ؤ", "و"], ["ة", "ه"],
@@ -147,11 +149,14 @@ function deobfuscate(t) {
 }
 
 /** textnorm.normalize: applied identically to documents (index side, in Python) and queries. */
-export function normalize(text) {
+export function normalize(text, profile = "default") {
+  if (!PROFILES.includes(profile)) throw new LpsQueryError("ValueError", `unknown normalize profile: ${JSON.stringify(profile)}`);
   if (!text) return "";
   let t = text.normalize("NFKC");
   t = t.replace(AR_MARKS, "");
+  t = t.replace(ZWNJ_AR, " ");
   t = translate(t, TRANS).toLowerCase();
+  if (profile === "documents") return t;
   if (!(t.includes("@") || t.includes("://") || t.includes("www.") || t.includes("t.me/")) || !PROTECT.test(t)) {
     return deobfuscate(t);
   }
@@ -506,12 +511,12 @@ export class LpsQueryError extends Error {
   }
 }
 
-function ftsParts(q) {
+function ftsParts(q, profile = "default") {
   const raw = (q || "").match(SPLIT) || [];
   q = pyStrip(normalize(raw.map((p) => {
     const m = !p.startsWith('"') ? NEAR_RE.exec(p) : null;
     return m ? `\ue000${m[1] || DEFAULT_NEAR}\ue001` : p;
-  }).join(" ")));
+  }).join(" "), profile));
   const out = [];
   for (let p of q.match(SPLIT) || []) {
     if (p.toUpperCase() === "OR") { out.push({ op: "OR" }); continue; }
@@ -595,8 +600,8 @@ function ftsAssemble(items) {
 }
 
 /** textnorm.fts_query: user query -> safe FTS5 expression (literal; null for an empty query). */
-export function ftsQuery(q) {
-  return ftsAssemble(ftsParts(q).map((p) => ("op" in p ? "OR" : [p.expr, p.neg])));
+export function ftsQuery(q, profile = "default") {
+  return ftsAssemble(ftsParts(q, profile).map((p) => ("op" in p ? "OR" : [p.expr, p.neg])));
 }
 
 /** textnorm.fts_scoped: restrict to the text columns {norm stems}, the {meta} column, or either. */
@@ -636,12 +641,10 @@ const NO_DICT_STATUS = {
     + "Cyrillic spelling key) are searched, not other languages or spellings.",
 };
 
-const nk = (name) => pyStrip(normalize(name));
-
-function asList(v) {
+const asList = (v, nkFn) => {
   if (typeof v === "string") v = v.split(",");
-  return (v || []).filter((x) => x && pyStrip(x)).map(nk);
-}
+  return (v || []).filter((x) => x && pyStrip(x)).map(nkFn);
+};
 
 function product(lists) {
   let out = [[]];
@@ -655,17 +658,18 @@ function product(lists) {
 
 /**
  * lexicon.expand(q) with no dictionary.db: {enabled, dict_version, fts, groups, dictionary[, near_reduced,
- * near_used]}, same keys in the same order as Python. Options: {enabled = true, drop = [], skip = []} as in
+ * near_used]}, same keys in the same order as Python. Options: {enabled = true, drop = [], skip = [], profile = "default"} as in
  * lexicon.expand (strings are comma-separated lists).
  */
-export function expand(q, { enabled = true, drop = [], skip = [] } = {}) {
-  const parts = ftsParts(q);
+export function expand(q, { enabled = true, drop = [], skip = [], profile = "default" } = {}) {
+  const parts = ftsParts(q, profile);
   const literal = ftsAssemble(parts.map((p) => ("op" in p ? "OR" : [p.expr, p.neg])));
   const exp = { enabled: !!enabled, dict_version: "none", fts: literal, groups: [],
     dictionary: { ...NO_DICT_STATUS } };
   if (!enabled || !literal) return exp;
-  let dropSet = new Set(asList(drop));
-  const skipSet = new Set(asList(skip));
+  const nk = (name) => pyStrip(normalize(name, profile));
+  let dropSet = new Set(asList(drop, nk));
+  const skipSet = new Set(asList(skip, nk));
   dropSet = new Set([...dropSet].filter((x) => !x.startsWith("+")));
   const items = [], groups = [], nearReduced = [];
   let budget = MAX_ALTS_TOTAL;
@@ -778,6 +782,7 @@ function bmpChars(rx) {
 export const _internal = {
   TABLES, wordKey, nameFold, joinKeys, scriptOf, cyKey, latinKey, cyStem, latStem, arSuffix, stripPrefix, wordForms, tokens, ftsParts,
   constants: () => ({
+    PROFILES,
     AR_PREFIXES, AR_SUFFIXES, AR_ARTICLE, RU_VOW, RU_PERF1, RU_PERF2, RU_ADJ, RU_PART1, RU_PART2, RU_VERB1,
     RU_VERB2, RU_NOUN, UK_ENDINGS, CY: Object.fromEntries(CY), LAT_MULTI, LAT_ONE: Object.fromEntries(LAT_ONE),
     LAT_ARTICLE: [...LAT_ARTICLE].sort(), LAT_TWINS, CYR_TWINS, TRANS: Object.fromEntries(TRANS),

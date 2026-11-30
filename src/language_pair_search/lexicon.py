@@ -169,8 +169,8 @@ def get_dict():
 # Caller edits (extra names, hidden names, extra entries)
 # --------------------------------------------------------------------------- #
 
-def _nk(name):
-    return textnorm.normalize(name).strip()
+def _nk(name, profile="default"):
+    return textnorm.normalize(name, profile=profile).strip()
 
 
 class Edits:
@@ -309,10 +309,10 @@ def _cy_stem(w, min_len):
 SHORT = 3               # alt tokens up to this many characters (any script) match exactly, never as a prefix
 
 
-def _alt_list(name):
+def _alt_list(name, profile="default"):
     """FTS5 phrase expressions for one alternative name (empty list if unusable); OR them for a plain search,
     or use each inside NEAR(). Tokens of <= 3 characters (СВО, ГРУ, RPG, EW...) are exact: "сво"* would hit свои."""
-    toks = textnorm.TOKEN.findall(textnorm.normalize(name))
+    toks = textnorm.TOKEN.findall(textnorm.normalize(name, profile=profile))
     if not toks:
         return []
     if len(toks) == 1:
@@ -339,9 +339,9 @@ def _alt_list(name):
     return exprs
 
 
-def alt_fts(name):
+def alt_fts(name, profile="default"):
     """FTS5 expression(s) for one alternative name, or None. See the module doc / spec, step 4."""
-    ex = _alt_list(name)
+    ex = _alt_list(name, profile=profile)
     return None if not ex else "(" + " OR ".join(ex) + ")" if len(ex) > 1 else ex[0]
 
 
@@ -349,10 +349,10 @@ def alt_fts(name):
 # Expansion
 # --------------------------------------------------------------------------- #
 
-def _as_list(v):
+def _as_list(v, profile="default"):
     if isinstance(v, str):
         v = v.split(",")
-    return [_nk(x) for x in (v or []) if x and x.strip()]
+    return [_nk(x, profile=profile) for x in (v or []) if x and x.strip()]
 
 
 def dict_status(d="?"):
@@ -380,20 +380,21 @@ def from_params(params):
     return on, params.get("drop") or "", params.get("skip") or ""
 
 
-def expand(q, edits=None, doc_freq=None, enabled=True, drop=(), skip=()):
+def expand(q, edits=None, doc_freq=None, enabled=True, drop=(), skip=(), profile="default"):
     """The expansion of a user query. Returns
     {"enabled", "dict_version", "fts", "groups": [...], "truncated"?}. `fts` is the expression to
     run (None for an empty query); with enabled=False it is the plain literal expression.
     `edits`: an Edits (or None). `doc_freq`: optional callable(token) -> share of documents (0..1) containing
     the token; without it only the stop-word list suppresses ordinary-word place names."""
     d, ed = get_dict(), edits if isinstance(edits, Edits) else load_edits(edits)
-    parts = textnorm.fts_parts(q)
+    parts = textnorm.fts_parts(q, profile=profile)
     literal = textnorm.fts_assemble("OR" if "op" in p else (p["expr"], p["neg"]) for p in parts)
     exp = {"enabled": bool(enabled), "dict_version": version_of(d, ed), "fts": literal, "groups": [],
            "dictionary": dict_status(d)}
     if not enabled or not literal:
         return exp
-    drop, skip = set(_as_list(drop)), set(_as_list(skip))
+    nk = lambda s: _nk(s, profile=profile)
+    drop, skip = set(_as_list(drop, profile=profile)), set(_as_list(skip, profile=profile))
     keep = {x[1:] for x in drop if x.startswith("+")}          # drop=+term restores a suppressed "common word" alt
     drop = {x for x in drop if not x.startswith("+")}
     items, groups, budget = [], [], [MAX_ALTS_TOTAL]
@@ -405,7 +406,7 @@ def expand(q, edits=None, doc_freq=None, enabled=True, drop=(), skip=()):
         more than 2% of posts, for entries ranked below 7) is suppressed - dropped with reason "common word" -
         unless the user restored it with drop=+term. Lexicon terms are never suppressed."""
         n, _, _, kind, rank = a
-        k = _nk(n["name"])
+        k = nk(n["name"])
         v = {"term": unicodedata.normalize("NFC", n["name"]), "lang": n["lang"], "historic": n["historic"],
              "dropped": k in drop}
         if kind == "place" and k not in keep and not v["dropped"] and _common_word(k, rank, doc_freq):
@@ -446,11 +447,11 @@ def expand(q, edits=None, doc_freq=None, enabled=True, drop=(), skip=()):
             names = [n for n in entry_names(e["id"], d, ed) if n["expand"] and not n["hidden"]]
             names.sort(key=lambda n: (n["historic"], _LANG_ORDER.get(n["lang"], 9)))
             for n in names:
-                k = _nk(n["name"])
+                k = nk(n["name"])
                 if k in seen:
                     continue
                 seen.add(k)
-                alts.append((n, alt_fts(n["name"]), _alt_list(n["name"]), e["kind"], e.get("rank") or 0))
+                alts.append((n, alt_fts(n["name"], profile=profile), _alt_list(n["name"], profile=profile), e["kind"], e.get("rank") or 0))
         alts = [a for a in alts if a[1]]
         zz = None
         if len(toks) == 1 and translit.script_of(toks[0]) == "la":       # Legion -> zz key: finds Легион in OCR text
@@ -483,7 +484,7 @@ def expand(q, edits=None, doc_freq=None, enabled=True, drop=(), skip=()):
             term = f"Cyrillic ≈ {key}"
             g = {"span": w, "kind": "translit", "label": w, "detail": "matches the Cyrillic spelling",
                  "entries": [], "more_entries": 0,
-                 "alts": [{"term": term, "lang": "translit", "historic": False, "dropped": _nk(term) in drop}]}
+                 "alts": [{"term": term, "lang": "translit", "historic": False, "dropped": nk(term) in drop}]}
             budget[0] -= 1
             return g, [f'"{translit.ROMAN_PREFIX}{key}"*']
         return None
